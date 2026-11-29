@@ -48,6 +48,7 @@ FLOAT_LIT   {DIGIT}+\.{DIGIT}+([eE][+-]?{DIGIT}+)?
 
 "int"                               { return INT; }
 "float"                             { return FLOAT; }
+"void"                              { return VOID; }
 "if"                                { return IF; }
 "else"                              { return ELSE; }
 "while"                             { return WHILE; }
@@ -88,6 +89,14 @@ FLOAT_LIT   {DIGIT}+\.{DIGIT}+([eE][+-]?{DIGIT}+)?
 {ID}                                {
                                         yylval.str = my_strdup(yytext);
                                         return IDENTIFIER;
+                                    }
+\"([^\\\"]|\\.)*\"                  {
+                                        size_t len = (size_t)yyleng - 2;
+                                        char *buf = (char *)malloc(len + 1);
+                                        memcpy(buf, yytext + 1, len);
+                                        buf[len] = '\0';
+                                        yylval.str = buf;
+                                        return STR_LIT;
                                     }
 
 .                                   {

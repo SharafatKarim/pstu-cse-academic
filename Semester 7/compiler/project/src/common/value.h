@@ -7,7 +7,8 @@ typedef enum {
     TYPE_UNKNOWN = 0,
     TYPE_INT,
     TYPE_FLOAT,
-    TYPE_VOID
+    TYPE_VOID,
+    TYPE_STRING
 } DataType;
 
 typedef union {

@@ -63,10 +63,13 @@ typedef enum {
     OP_JMP          = 0x60,
     OP_JZ           = 0x61,
     OP_JNZ          = 0x62,
+    OP_CALL         = 0x63,
+    OP_RET          = 0x64,
 
     OP_PRINT_I      = 0x70,
     OP_PRINT_F      = 0x71,
     OP_PRINT_NL     = 0x72,
+    OP_PRINT_S      = 0x73,
 
     OP_HALT         = 0xFF
 } OpCode;

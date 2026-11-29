@@ -26,7 +26,28 @@ static ASTNode *ast_alloc(ASTNodeType type, int line, int col) {
 
 ASTNode *ast_new_program(ASTNode *func_def) {
     ASTNode *n = ast_alloc(NODE_PROGRAM, func_def ? func_def->line : 1, func_def ? func_def->col : 1);
-    n->as.program.func = func_def;
+    n->as.program.funcs = NULL;
+    n->as.program.count = 0;
+    n->as.program.capacity = 0;
+    if (func_def) {
+        ast_program_append(n, func_def);
+    }
+    return n;
+}
+
+void ast_program_append(ASTNode *program, ASTNode *func_def) {
+    if (!program || program->type != NODE_PROGRAM || !func_def) return;
+    if (program->as.program.count >= program->as.program.capacity) {
+        int new_cap = program->as.program.capacity == 0 ? 4 : program->as.program.capacity * 2;
+        program->as.program.funcs = (ASTNode **)realloc(program->as.program.funcs, sizeof(ASTNode *) * new_cap);
+        program->as.program.capacity = new_cap;
+    }
+    program->as.program.funcs[program->as.program.count++] = func_def;
+}
+
+ASTNode *ast_new_call(const char *name, int line, int col) {
+    ASTNode *n = ast_alloc(NODE_CALL, line, col);
+    n->as.call.name = my_strdup(name);
     return n;
 }
 
@@ -41,6 +62,13 @@ ASTNode *ast_new_literal_float(double val, int line, int col) {
     ASTNode *n = ast_alloc(NODE_LITERAL_FLOAT, line, col);
     n->data_type = TYPE_FLOAT;
     n->as.lit_float.val = val;
+    return n;
+}
+
+ASTNode *ast_new_literal_str(const char *val, int line, int col) {
+    ASTNode *n = ast_alloc(NODE_LITERAL_STR, line, col);
+    n->data_type = TYPE_STRING;
+    n->as.lit_str.val = my_strdup(val);
     return n;
 }
 
@@ -181,8 +209,16 @@ void ast_print(const ASTNode *node, int indent) {
 
     switch (node->type) {
         case NODE_PROGRAM:
-            printf("Program (line %d)\n", node->line);
-            ast_print(node->as.program.func, indent + 1);
+            printf("Program (%d funcs, line %d)\n", node->as.program.count, node->line);
+            for (int i = 0; i < node->as.program.count; i++) {
+                ast_print(node->as.program.funcs[i], indent + 1);
+            }
+            break;
+        case NODE_LITERAL_STR:
+            free(node->as.lit_str.val);
+            break;
+        case NODE_CALL:
+            printf("Call %s() (line %d)\n", node->as.call.name, node->line);
             break;
         case NODE_FUNC_DEF:
             printf("FuncDef %s : %s (line %d)\n", node->as.func.name, type_to_str(node->data_type), node->line);
@@ -261,7 +297,16 @@ void ast_free(ASTNode *node) {
     if (!node) return;
     switch (node->type) {
         case NODE_PROGRAM:
-            ast_free(node->as.program.func);
+            for (int i = 0; i < node->as.program.count; i++) {
+                ast_free(node->as.program.funcs[i]);
+            }
+            free(node->as.program.funcs);
+            break;
+        case NODE_LITERAL_STR:
+            free(node->as.lit_str.val);
+            break;
+        case NODE_CALL:
+            free(node->as.call.name);
             break;
         case NODE_FUNC_DEF:
             free(node->as.func.name);

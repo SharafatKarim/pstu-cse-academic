@@ -139,7 +139,15 @@ static void print_trace_stack(const VM *vm) {
     printf("]\n");
 }
 
+#define MAX_CALL_DEPTH 256
+typedef struct {
+    size_t return_ip;
+    Value *saved_locals;
+} CallFrame;
+
 int vm_run(VM *vm) {
+    CallFrame frames[MAX_CALL_DEPTH];
+    int frame_sp = 0;
     if (!vm || !vm->code) return 0;
 
     BytecodeChunk temp_chunk;
@@ -426,6 +434,31 @@ int vm_run(VM *vm) {
                 break;
             }
 
+            case OP_CALL: {
+                uint32_t target = (uint32_t)read_i32(vm);
+                if (frame_sp >= MAX_CALL_DEPTH) {
+                    fprintf(stderr, "VM Runtime Error: Call stack overflow\n");
+                    return 1;
+                }
+                frames[frame_sp].return_ip = vm->ip;
+                frames[frame_sp].saved_locals = vm->locals;
+                frame_sp++;
+                vm->locals = vm->locals_count > 0 ? (Value *)calloc(vm->locals_count, sizeof(Value)) : NULL;
+                vm->ip = target;
+                break;
+            }
+
+            case OP_RET: {
+                if (frame_sp == 0) {
+                    return 0;
+                }
+                if (vm->locals) free(vm->locals);
+                frame_sp--;
+                vm->locals = frames[frame_sp].saved_locals;
+                vm->ip = frames[frame_sp].return_ip;
+                break;
+            }
+
             case OP_PRINT_I: {
                 int64_t v = pop(vm).i;
                 printf("%" PRId64, v);
@@ -444,6 +477,15 @@ int vm_run(VM *vm) {
                 printf("\n");
                 fflush(stdout);
                 break;
+
+            case OP_PRINT_S: {
+                uint32_t len = (uint32_t)read_i32(vm);
+                if (vm->ip + len <= vm->code_size) {
+                    fwrite(vm->code + vm->ip, 1, len, stdout);
+                    vm->ip += len;
+                }
+                break;
+            }
 
             case OP_HALT:
                 if (vm->trace_mode) {

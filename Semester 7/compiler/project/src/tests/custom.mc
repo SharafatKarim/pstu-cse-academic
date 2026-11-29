@@ -1,4 +1,5 @@
 void custom() {
+    int a = 0;
     while (a < 10) {
         a++;
         println(a);
@@ -7,8 +8,6 @@ void custom() {
     for (int i = 0; i < 10; i++) {
         println(i);
     }
-
-    return 0;
 }
 
 int main() {
@@ -18,5 +17,11 @@ int main() {
     b = 10;
     println(a + b);
 
-    custom();
+    if (a < b) {
+        if (a < 5) {
+            println("a is less than 5");
+        } else {
+            println("a is greater than or equal to 5");
+        }
+    }
 }

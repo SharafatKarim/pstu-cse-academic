@@ -21,17 +21,17 @@ ASTNode *g_root = NULL;
     int type_spec;
 }
 
-%token <str> IDENTIFIER
+%token <str> IDENTIFIER STR_LIT
 %token <int_val> NUM_INT
 %token <float_val> NUM_FLOAT
 
-%token INT FLOAT
+%token INT FLOAT VOID
 %token IF ELSE WHILE FOR RETURN PRINT PRINTLN
 %token EQ NE LE GE INC DEC
 
 %type <node> program func_def block stmt_list stmt
 %type <node> decl_stmt assign_stmt assign_expr if_stmt while_stmt for_stmt for_init for_cond for_update return_stmt print_stmt expr
-%type <type_spec> type_spec
+%type <type_spec> type_spec return_type
 
 %nonassoc LOWER_THAN_ELSE
 %nonassoc ELSE
@@ -46,10 +46,11 @@ ASTNode *g_root = NULL;
 
 program:
     func_def                { g_root = ast_new_program($1); $$ = g_root; }
+    | program func_def      { ast_program_append($1, $2); $$ = $1; }
     ;
 
 func_def:
-    type_spec IDENTIFIER '(' ')' block {
+    return_type IDENTIFIER '(' ')' block {
         $$ = ast_new_func_def($2, $5, @2.first_line, @2.first_column);
         $$->data_type = (DataType)$1;
         free($2);
@@ -76,6 +77,10 @@ stmt:
     | for_stmt              { $$ = $1; }
     | return_stmt           { $$ = $1; }
     | print_stmt            { $$ = $1; }
+    | IDENTIFIER '(' ')' ';' {
+        $$ = ast_new_call($1, @1.first_line, @1.first_column);
+        free($1);
+    }
     | block                 { $$ = $1; }
     | ';'                   { $$ = NULL; }
     ;
@@ -83,6 +88,11 @@ stmt:
 type_spec:
     INT                     { $$ = TYPE_INT; }
     | FLOAT                 { $$ = TYPE_FLOAT; }
+    ;
+
+return_type:
+    type_spec               { $$ = $1; }
+    | VOID                  { $$ = TYPE_VOID; }
     ;
 
 decl_stmt:
@@ -194,8 +204,10 @@ print_stmt:
 
 expr:
     IDENTIFIER              { $$ = ast_new_var($1, @1.first_line, @1.first_column); free($1); }
+    | IDENTIFIER '(' ')'    { $$ = ast_new_call($1, @1.first_line, @1.first_column); free($1); }
     | NUM_INT               { $$ = ast_new_literal_int($1, @1.first_line, @1.first_column); }
     | NUM_FLOAT             { $$ = ast_new_literal_float($1, @1.first_line, @1.first_column); }
+    | STR_LIT               { $$ = ast_new_literal_str($1, @1.first_line, @1.first_column); free($1); }
     | expr '+' expr         { $$ = ast_new_binary_op('+', $1, $3, @2.first_line, @2.first_column); }
     | expr '-' expr         { $$ = ast_new_binary_op('-', $1, $3, @2.first_line, @2.first_column); }
     | expr '*' expr         { $$ = ast_new_binary_op('*', $1, $3, @2.first_line, @2.first_column); }

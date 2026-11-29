@@ -3,11 +3,28 @@
 #include <string.h>
 #include "sema.h"
 
+#define MAX_FUNCS 64
+
+typedef struct {
+    const char *name;
+    DataType ret_type;
+} FuncSig;
+
 typedef struct {
     SymbolTable *st;
+    FuncSig funcs[MAX_FUNCS];
+    int func_count;
+    DataType current_func_ret_type;
     int error_count;
     bool verbose;
 } SemaContext;
+
+static int find_func(const SemaContext *ctx, const char *name) {
+    for (int i = 0; i < ctx->func_count; i++) {
+        if (strcmp(ctx->funcs[i].name, name) == 0) return i;
+    }
+    return -1;
+}
 
 static void sema_error(SemaContext *ctx, int line, int col, const char *msg, const char *arg) {
     ctx->error_count++;
@@ -43,6 +60,17 @@ static void analyze_expr(SemaContext *ctx, ASTNode **node_ptr) {
             } else {
                 node->data_type = sym->type;
                 node->as.var.slot = sym->local_slot;
+            }
+            break;
+        }
+
+        case NODE_CALL: {
+            int idx = find_func(ctx, node->as.call.name);
+            if (idx < 0) {
+                sema_error(ctx, node->line, node->col, "undeclared function", node->as.call.name);
+                node->data_type = TYPE_UNKNOWN;
+            } else {
+                node->data_type = ctx->funcs[idx].ret_type;
             }
             break;
         }
@@ -178,7 +206,16 @@ static void analyze_stmt(SemaContext *ctx, ASTNode *node) {
         case NODE_RETURN: {
             if (node->as.return_stmt.expr) {
                 analyze_expr(ctx, &node->as.return_stmt.expr);
+                if (ctx->current_func_ret_type == TYPE_VOID) {
+                    sema_error(ctx, node->line, node->col, "Void function cannot return a value", NULL);
+                }
             }
+            break;
+        }
+
+        case NODE_CALL: {
+            ASTNode *tmp = node;
+            analyze_expr(ctx, &tmp);
             break;
         }
 
@@ -197,29 +234,55 @@ SemaResult sema_analyze(ASTNode *root, bool verbose) {
     if (!root) return res;
 
     SemaContext ctx;
-    ctx.st = symtab_new();
+    ctx.st = NULL;
+    ctx.func_count = 0;
+    ctx.current_func_ret_type = TYPE_INT;
     ctx.error_count = 0;
     ctx.verbose = verbose;
 
-    ASTNode *func = NULL;
+    ASTNode **funcs = NULL;
+    int func_count = 0;
+    ASTNode *single_func = NULL;
     if (root->type == NODE_PROGRAM) {
-        func = root->as.program.func;
+        funcs = root->as.program.funcs;
+        func_count = root->as.program.count;
     } else if (root->type == NODE_FUNC_DEF) {
-        func = root;
+        single_func = root;
+        funcs = &single_func;
+        func_count = 1;
     }
 
-    if (func && func->type == NODE_FUNC_DEF) {
-        analyze_stmt(&ctx, func->as.func.body);
+    for (int i = 0; i < func_count; i++) {
+        ASTNode *f = funcs[i];
+        if (!f || f->type != NODE_FUNC_DEF) continue;
+        if (find_func(&ctx, f->as.func.name) >= 0) {
+            sema_error(&ctx, f->line, f->col, "Duplicate function definition", f->as.func.name);
+        } else if (ctx.func_count < MAX_FUNCS) {
+            ctx.funcs[ctx.func_count].name = f->as.func.name;
+            ctx.funcs[ctx.func_count].ret_type = f->data_type;
+            ctx.func_count++;
+        }
     }
 
-    if (verbose) {
-        symtab_dump(ctx.st);
+    int max_locals = 0;
+    for (int i = 0; i < func_count; i++) {
+        ASTNode *f = funcs[i];
+        if (!f || f->type != NODE_FUNC_DEF) continue;
+        ctx.st = symtab_new();
+        ctx.current_func_ret_type = f->data_type;
+        analyze_stmt(&ctx, f->as.func.body);
+        if (verbose) {
+            symtab_dump(ctx.st);
+        }
+        if (ctx.st->total_slots > max_locals) {
+            max_locals = ctx.st->total_slots;
+        }
+        symtab_free(ctx.st);
+        ctx.st = NULL;
     }
 
-    res.total_locals = ctx.st->total_slots;
+    res.total_locals = max_locals;
     res.error_count = ctx.error_count;
     res.success = (ctx.error_count == 0);
-
-    symtab_free(ctx.st);
     return res;
 }

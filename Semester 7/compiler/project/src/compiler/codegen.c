@@ -6,6 +6,24 @@
 static void codegen_expr(BytecodeChunk *chunk, const ASTNode *node);
 static void codegen_stmt(BytecodeChunk *chunk, const ASTNode *node);
 
+#define MAX_CG_FUNCS 64
+#define MAX_CG_PATCHES 256
+
+typedef struct {
+    const char *name;
+    uint32_t addr;
+} FuncAddr;
+
+typedef struct {
+    size_t operand_offset;
+    const char *name;
+} CallPatch;
+
+static FuncAddr g_func_addrs[MAX_CG_FUNCS];
+static int g_func_addr_count = 0;
+static CallPatch g_call_patches[MAX_CG_PATCHES];
+static int g_call_patch_count = 0;
+
 static void codegen_expr(BytecodeChunk *chunk, const ASTNode *node) {
     if (!node) return;
 
@@ -27,6 +45,16 @@ static void codegen_expr(BytecodeChunk *chunk, const ASTNode *node) {
         case NODE_VAR:
             bytecode_chunk_emit_byte(chunk, OP_LOAD_LOCAL);
             bytecode_chunk_emit_u16(chunk, (uint16_t)node->as.var.slot);
+            break;
+
+        case NODE_CALL:
+            bytecode_chunk_emit_byte(chunk, OP_CALL);
+            if (g_call_patch_count < MAX_CG_PATCHES) {
+                g_call_patches[g_call_patch_count].operand_offset = chunk->code_size;
+                g_call_patches[g_call_patch_count].name = node->as.call.name;
+                g_call_patch_count++;
+            }
+            bytecode_chunk_emit_i32(chunk, 0);
             break;
 
         case NODE_CAST_I2F:
@@ -178,15 +206,32 @@ static void codegen_stmt(BytecodeChunk *chunk, const ASTNode *node) {
                 bytecode_chunk_emit_byte(chunk, OP_PUSH_I);
                 bytecode_chunk_emit_i64(chunk, 0);
             }
-            bytecode_chunk_emit_byte(chunk, OP_HALT);
+            bytecode_chunk_emit_byte(chunk, OP_RET);
+            break;
+
+        case NODE_CALL:
+            codegen_expr(chunk, node);
+            if (node->data_type != TYPE_VOID) {
+                bytecode_chunk_emit_byte(chunk, OP_POP);
+            }
             break;
 
         case NODE_PRINT:
-            codegen_expr(chunk, node->as.print_stmt.expr);
-            if (node->as.print_stmt.expr->data_type == TYPE_FLOAT) {
-                bytecode_chunk_emit_byte(chunk, OP_PRINT_F);
+            if (node->as.print_stmt.expr->type == NODE_LITERAL_STR) {
+                const char *s = node->as.print_stmt.expr->as.lit_str.val;
+                uint32_t len = (uint32_t)strlen(s);
+                bytecode_chunk_emit_byte(chunk, OP_PRINT_S);
+                bytecode_chunk_emit_i32(chunk, (int32_t)len);
+                for (uint32_t i = 0; i < len; i++) {
+                    bytecode_chunk_emit_byte(chunk, (uint8_t)s[i]);
+                }
             } else {
-                bytecode_chunk_emit_byte(chunk, OP_PRINT_I);
+                codegen_expr(chunk, node->as.print_stmt.expr);
+                if (node->as.print_stmt.expr->data_type == TYPE_FLOAT) {
+                    bytecode_chunk_emit_byte(chunk, OP_PRINT_F);
+                } else {
+                    bytecode_chunk_emit_byte(chunk, OP_PRINT_I);
+                }
             }
             if (node->as.print_stmt.newline) {
                 bytecode_chunk_emit_byte(chunk, OP_PRINT_NL);
@@ -204,22 +249,63 @@ BytecodeChunk *codegen_generate(const ASTNode *root, int total_locals) {
     chunk->locals_count = (uint32_t)total_locals;
     chunk->entry_point = 0;
 
-    const ASTNode *func = NULL;
+    g_func_addr_count = 0;
+    g_call_patch_count = 0;
+
+    // Entry stub: CALL main, HALT
+    bytecode_chunk_emit_byte(chunk, OP_CALL);
+    size_t main_patch_offset = chunk->code_size;
+    bytecode_chunk_emit_i32(chunk, 0);
+    bytecode_chunk_emit_byte(chunk, OP_HALT);
+
+    const ASTNode *const *funcs = NULL;
+    int func_count = 0;
+    const ASTNode *single_func = NULL;
     if (root->type == NODE_PROGRAM) {
-        func = root->as.program.func;
+        funcs = (const ASTNode *const *)root->as.program.funcs;
+        func_count = root->as.program.count;
     } else if (root->type == NODE_FUNC_DEF) {
-        func = root;
+        single_func = root;
+        funcs = &single_func;
+        func_count = 1;
     }
 
-    if (func && func->type == NODE_FUNC_DEF) {
+    for (int i = 0; i < func_count; i++) {
+        const ASTNode *func = funcs[i];
+        if (!func || func->type != NODE_FUNC_DEF) continue;
+        if (g_func_addr_count < MAX_CG_FUNCS) {
+            g_func_addrs[g_func_addr_count].name = func->as.func.name;
+            g_func_addrs[g_func_addr_count].addr = (uint32_t)chunk->code_size;
+            g_func_addr_count++;
+        }
         codegen_stmt(chunk, func->as.func.body);
+        if (func->data_type != TYPE_VOID) {
+            bytecode_chunk_emit_byte(chunk, OP_PUSH_I);
+            bytecode_chunk_emit_i64(chunk, 0);
+        }
+        bytecode_chunk_emit_byte(chunk, OP_RET);
     }
 
-    // Ensure program halts cleanly if no return statement was reached
-    if (chunk->code_size == 0 || chunk->code[chunk->code_size - 1] != OP_HALT) {
-        bytecode_chunk_emit_byte(chunk, OP_PUSH_I);
-        bytecode_chunk_emit_i64(chunk, 0);
-        bytecode_chunk_emit_byte(chunk, OP_HALT);
+    // Patch main call
+    uint32_t main_addr = 0;
+    for (int i = 0; i < g_func_addr_count; i++) {
+        if (strcmp(g_func_addrs[i].name, "main") == 0) {
+            main_addr = g_func_addrs[i].addr;
+            break;
+        }
+    }
+    bytecode_chunk_patch_i32(chunk, main_patch_offset, (int32_t)main_addr);
+
+    // Patch all function calls
+    for (int p = 0; p < g_call_patch_count; p++) {
+        uint32_t target = 0;
+        for (int i = 0; i < g_func_addr_count; i++) {
+            if (strcmp(g_func_addrs[i].name, g_call_patches[p].name) == 0) {
+                target = g_func_addrs[i].addr;
+                break;
+            }
+        }
+        bytecode_chunk_patch_i32(chunk, g_call_patches[p].operand_offset, (int32_t)target);
     }
 
     return chunk;

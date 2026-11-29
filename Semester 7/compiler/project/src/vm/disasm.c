@@ -95,9 +95,20 @@ size_t disasm_instruction(const BytecodeChunk *chunk, size_t offset, FILE *out) 
             fprintf(out, "JNZ %+d -> [%04zu]\n", rel, target);
             return offset + 1 + 4;
         }
+        case OP_CALL: {
+            uint32_t target = (uint32_t)read_i32(code, offset + 1);
+            fprintf(out, "CALL [%04u]\n", target);
+            return offset + 1 + 4;
+        }
+        case OP_RET:         fprintf(out, "RET\n"); return offset + 1;
         case OP_PRINT_I:     fprintf(out, "PRINT_I\n"); return offset + 1;
         case OP_PRINT_F:     fprintf(out, "PRINT_F\n"); return offset + 1;
         case OP_PRINT_NL:    fprintf(out, "PRINT_NL\n"); return offset + 1;
+        case OP_PRINT_S: {
+            uint32_t len = (uint32_t)read_i32(code, offset + 1);
+            fprintf(out, "PRINT_S \"%.*s\"\n", (int)len, (const char *)(code + offset + 5));
+            return offset + 1 + 4 + len;
+        }
         case OP_HALT:        fprintf(out, "HALT\n"); return offset + 1;
         default:
             fprintf(out, "UNKNOWN_OP (0x%02X)\n", op);

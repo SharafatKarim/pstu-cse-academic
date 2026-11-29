@@ -19,8 +19,10 @@ typedef enum {
     NODE_UNARY_OP,
     NODE_LITERAL_INT,
     NODE_LITERAL_FLOAT,
+    NODE_LITERAL_STR,
     NODE_VAR,
-    NODE_CAST_I2F
+    NODE_CAST_I2F,
+    NODE_CALL
 } ASTNodeType;
 
 typedef struct ASTNode {
@@ -29,7 +31,7 @@ typedef struct ASTNode {
     int line;
     int col;
     union {
-        struct { struct ASTNode *func; } program;
+        struct { struct ASTNode **funcs; int count; int capacity; } program;
         struct { char *name; struct ASTNode *body; } func;
         struct { struct ASTNode **stmts; int count; int capacity; } block;
         struct { char *name; DataType declared_type; struct ASTNode *init_expr; int slot; } decl;
@@ -43,13 +45,18 @@ typedef struct ASTNode {
         struct { char *name; int slot; } var;
         struct { int64_t val; } lit_int;
         struct { double val; } lit_float;
+        struct { char *val; } lit_str;
         struct { struct ASTNode *expr; } cast;
+        struct { char *name; } call;
     } as;
 } ASTNode;
 
 ASTNode *ast_new_program(ASTNode *func_def);
+void ast_program_append(ASTNode *program, ASTNode *func_def);
+ASTNode *ast_new_call(const char *name, int line, int col);
 ASTNode *ast_new_literal_int(int64_t val, int line, int col);
 ASTNode *ast_new_literal_float(double val, int line, int col);
+ASTNode *ast_new_literal_str(const char *val, int line, int col);
 ASTNode *ast_new_var(const char *name, int line, int col);
 ASTNode *ast_new_binary_op(int op, ASTNode *left, ASTNode *right, int line, int col);
 ASTNode *ast_new_unary_op(int op, ASTNode *operand, int line, int col);
