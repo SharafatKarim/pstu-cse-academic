@@ -26,11 +26,11 @@ ASTNode *g_root = NULL;
 %token <float_val> NUM_FLOAT
 
 %token INT FLOAT
-%token IF ELSE WHILE RETURN PRINT PRINTLN
-%token EQ NE LE GE
+%token IF ELSE WHILE FOR RETURN PRINT PRINTLN
+%token EQ NE LE GE INC DEC
 
 %type <node> program func_def block stmt_list stmt
-%type <node> decl_stmt assign_stmt if_stmt while_stmt return_stmt print_stmt expr
+%type <node> decl_stmt assign_stmt assign_expr if_stmt while_stmt for_stmt for_init for_cond for_update return_stmt print_stmt expr
 %type <type_spec> type_spec
 
 %nonassoc LOWER_THAN_ELSE
@@ -73,6 +73,7 @@ stmt:
     | assign_stmt           { $$ = $1; }
     | if_stmt               { $$ = $1; }
     | while_stmt            { $$ = $1; }
+    | for_stmt              { $$ = $1; }
     | return_stmt           { $$ = $1; }
     | print_stmt            { $$ = $1; }
     | block                 { $$ = $1; }
@@ -95,11 +96,43 @@ decl_stmt:
     }
     ;
 
-assign_stmt:
-    IDENTIFIER '=' expr ';' {
+assign_expr:
+    IDENTIFIER '=' expr {
         $$ = ast_new_assign($1, $3, @1.first_line, @1.first_column);
         free($1);
     }
+    | IDENTIFIER INC {
+        ASTNode *var = ast_new_var($1, @1.first_line, @1.first_column);
+        ASTNode *one = ast_new_literal_int(1, @2.first_line, @2.first_column);
+        ASTNode *add = ast_new_binary_op('+', var, one, @2.first_line, @2.first_column);
+        $$ = ast_new_assign($1, add, @1.first_line, @1.first_column);
+        free($1);
+    }
+    | IDENTIFIER DEC {
+        ASTNode *var = ast_new_var($1, @1.first_line, @1.first_column);
+        ASTNode *one = ast_new_literal_int(1, @2.first_line, @2.first_column);
+        ASTNode *sub = ast_new_binary_op('-', var, one, @2.first_line, @2.first_column);
+        $$ = ast_new_assign($1, sub, @1.first_line, @1.first_column);
+        free($1);
+    }
+    | INC IDENTIFIER {
+        ASTNode *var = ast_new_var($2, @2.first_line, @2.first_column);
+        ASTNode *one = ast_new_literal_int(1, @1.first_line, @1.first_column);
+        ASTNode *add = ast_new_binary_op('+', var, one, @1.first_line, @1.first_column);
+        $$ = ast_new_assign($2, add, @1.first_line, @1.first_column);
+        free($2);
+    }
+    | DEC IDENTIFIER {
+        ASTNode *var = ast_new_var($2, @2.first_line, @2.first_column);
+        ASTNode *one = ast_new_literal_int(1, @1.first_line, @1.first_column);
+        ASTNode *sub = ast_new_binary_op('-', var, one, @1.first_line, @1.first_column);
+        $$ = ast_new_assign($2, sub, @1.first_line, @1.first_column);
+        free($2);
+    }
+    ;
+
+assign_stmt:
+    assign_expr ';'         { $$ = $1; }
     ;
 
 if_stmt:
@@ -114,6 +147,38 @@ if_stmt:
 while_stmt:
     WHILE '(' expr ')' stmt {
         $$ = ast_new_while($3, $5, @1.first_line, @1.first_column);
+    }
+    ;
+
+for_init:
+    /* empty */             { $$ = NULL; }
+    | type_spec IDENTIFIER '=' expr {
+        $$ = ast_new_decl($2, (DataType)$1, $4, @2.first_line, @2.first_column);
+        free($2);
+    }
+    | assign_expr           { $$ = $1; }
+    ;
+
+for_cond:
+    /* empty */             { $$ = ast_new_literal_int(1, @$.first_line, @$.first_column); }
+    | expr                  { $$ = $1; }
+    ;
+
+for_update:
+    /* empty */             { $$ = NULL; }
+    | assign_expr           { $$ = $1; }
+    ;
+
+for_stmt:
+    FOR '(' for_init ';' for_cond ';' for_update ')' stmt {
+        ASTNode *outer = ast_new_block(@1.first_line, @1.first_column);
+        if ($3) ast_block_append(outer, $3);
+        ASTNode *loop_body = ast_new_block(@9.first_line, @9.first_column);
+        if ($9) ast_block_append(loop_body, $9);
+        if ($7) ast_block_append(loop_body, $7);
+        ASTNode *while_node = ast_new_while($5, loop_body, @1.first_line, @1.first_column);
+        ast_block_append(outer, while_node);
+        $$ = outer;
     }
     ;
 

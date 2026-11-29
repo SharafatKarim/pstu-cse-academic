@@ -51,6 +51,7 @@ FLOAT_LIT   {DIGIT}+\.{DIGIT}+([eE][+-]?{DIGIT}+)?
 "if"                                { return IF; }
 "else"                              { return ELSE; }
 "while"                             { return WHILE; }
+"for"                               { return FOR; }
 "return"                            { return RETURN; }
 "print"                             { return PRINT; }
 "println"                           { return PRINTLN; }
@@ -62,6 +63,8 @@ FLOAT_LIT   {DIGIT}+\.{DIGIT}+([eE][+-]?{DIGIT}+)?
 "<"                                 { return '<'; }
 ">"                                 { return '>'; }
 "="                                 { return '='; }
+"++"                                { return INC; }
+"--"                                { return DEC; }
 "+"                                 { return '+'; }
 "-"                                 { return '-'; }
 "*"                                 { return '*'; }
